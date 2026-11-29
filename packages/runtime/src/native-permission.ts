@@ -19,6 +19,7 @@ import {
 } from "./claude-session-records.js";
 import type { ManagedPermissionPrompt, PermissionDecision } from "./managed-permission.js";
 import type { PermissionSupervisorVerdict } from "./permission-supervisor.js";
+import { AntigravityCommandGrants } from "./antigravity-command-grants.js";
 
 /**
  * Permission requests from native Claude Code sessions: ones the operator
@@ -100,6 +101,8 @@ type Live = {
   decision: Deferred<PermissionDecision>;
   /** The allow rules Claude Code offered to keep; sent back only on an "always" decision. */
   always: NativeAllowRuleUpdate[];
+  /** An Antigravity command and its project, kept as a grant on a "session" or "project" decision. */
+  grant?: { command: string; projectRoot: string };
   delivered: Deferred<void>;
   ended: Deferred<string>;
   lease: ReturnType<typeof setTimeout> | null;
@@ -127,6 +130,8 @@ export type NativePermissionDeps = {
   /** Optional policy supervisor: auto-allows calls covered by an operator continuation grant. */
   supervisor?: (ask: NativePermissionAsk) => PermissionSupervisorVerdict;
   notify?: (input: { requestId: string; prompt: ManagedPermissionPrompt; actorId: string; view: AgentNotificationView }) => void;
+  /** Antigravity's "always allow" choices, as Scout keeps them. */
+  antigravityGrants?: AntigravityCommandGrants;
   leaseMs?: number;
   deliveryTimeoutMs?: number;
   now?: () => number;
@@ -136,9 +141,11 @@ export class NativePermissionRequests {
   private readonly live = new Map<string, Live>();
   private unwatch: (() => void) | null = null;
   private readonly directory: string;
+  private readonly grants: AntigravityCommandGrants;
 
   constructor(private readonly deps: NativePermissionDeps) {
     this.directory = deps.directory ?? resolveClaudeSessionRecordsDirectory();
+    this.grants = deps.antigravityGrants ?? new AntigravityCommandGrants();
   }
 
   /** The watcher's verdict. One that throws never approves: the call goes to the operator. */
@@ -160,6 +167,13 @@ export class NativePermissionRequests {
         return { decision: "allow", reason: verdict.reason, grant: verdict.grant };
       }
       if (verdict?.act === "deny") return denied(verdict);
+      // Antigravity's own "always allow" choices, picked earlier on a Scout surface. A deny rule still wins.
+      const command = antigravityCommand(ask);
+      const granted = command ? this.grants.covers({ sessionId: ask.sessionId, projectRoot: ask.cwd, command }) : null;
+      if (granted) {
+        return { decision: "allow", reason: granted === "session" ? "allowed in this conversation" : "always allowed in this project",
+          grant: granted === "session" ? `session:${ask.sessionId}` : `project:${ask.cwd}` };
+      }
       if (ask.escalate === false) {
         return { skipped: "no_escalation" };
       }
@@ -174,6 +188,8 @@ export class NativePermissionRequests {
         sawWaiting: true,
         decision: deferred(),
         always: [],
+        // A call an escalation signal held gets no always-allow: the next one should reach the operator too.
+        ...(command && !verdict?.signal ? { grant: { command, projectRoot: ask.cwd } } : {}),
         delivered: deferred(),
         ended: deferred(),
         lease: null,
@@ -184,7 +200,9 @@ export class NativePermissionRequests {
         cwd: ask.cwd,
         text: describeNativePermission(ask),
         version: createHash("sha256").update(JSON.stringify([ask.harness, ask.sessionId, ask.toolName, ask.toolInput ?? null, now])).digest("hex"),
-        decisions: ["once", "deny"],
+        // Antigravity's own menu: once, this conversation, always, or no.
+        decisions: live.grant ? ["once", "session", "project", "deny"] : ["once", "deny"],
+        ...(live.grant ? { decisionLabels: { session: "Allow in this conversation", project: "Always allow" } } : {}),
         isCurrent: async () => !live.ended.settled,
         answer: async (decision) => {
           if (live.ended.settled) throw new Error("The session no longer waits on this request.");
@@ -291,6 +309,10 @@ export class NativePermissionRequests {
       live.delivered.resolve();
       this.forget(live);
       if (decision === "deny") return { state: "decided", decision: "deny" };
+      if ((decision === "session" || decision === "project") && live.grant) {
+        // A grant that fails to save still lets this one call through; the next one asks again.
+        try { this.grants.grant(decision, { sessionId: live.sessionId, ...live.grant }); } catch { /* asks again next time */ }
+      }
       return { state: "decided", decision: "allow", ...(decision === "project" && live.always.length ? { updatedPermissions: live.always } : {}) };
     }
     this.renew(live);
@@ -516,6 +538,13 @@ function fieldsOf(input: unknown): Array<{ key: string; value: string }> {
 function toolLabel(toolName: string): string {
   const mcp = /^mcp__(.+?)__(.+)$/u.exec(toolName);
   return mcp ? `${mcp[2]} from ${mcp[1]}` : toolName;
+}
+
+/** The command an Antigravity run_command call runs, or null for any other tool. */
+function antigravityCommand(ask: Pick<NativePermissionAsk, "toolName" | "toolInput">): string | null {
+  if (ask.toolName !== "run_command") return null;
+  const command = field(ask.toolInput, "CommandLine") ?? field(ask.toolInput, "command");
+  return command?.trim() || null;
 }
 
 /** What a native permission asks, laid out (`NativePermissionDisplay`). */

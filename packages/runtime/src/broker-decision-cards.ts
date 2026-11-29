@@ -65,7 +65,7 @@ export type BrokerDecisionCardServiceOptions = {
   /** The task reply path (BrokerTaskService.reply). */
   reply: (input: ScoutTaskReply, extra: { metadata: Record<string, unknown> }) => Promise<unknown>;
   /** The permission decide path (BrokerPermissionService.decide). */
-  decidePermission: (id: string, version: string, decision: "once" | "project" | "deny") => Promise<void>;
+  decidePermission: (id: string, version: string, decision: "once" | "session" | "project" | "deny") => Promise<void>;
   /** Undefined when no model is configured: asks without a card stay plain. */
   model?: DecisionModel;
   now?: () => number;

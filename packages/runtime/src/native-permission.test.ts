@@ -7,6 +7,7 @@ import { assertValidCollaborationRecord, type QuestionRecord } from "@openscout/
 import { BrokerPermissionService, PermissionDeliveryUnconfirmedError, PermissionRequestEndedError } from "./broker-permission-service.js";
 import { claudeProjectDirectoryForCwd, type ClaudeSessionRecord } from "./claude-session-records.js";
 import { decideNativeToolSupervisor } from "./permission-supervisor.js";
+import { AntigravityCommandGrants, grantCovers } from "./antigravity-command-grants.js";
 import { nativePermissionContext, describeNativePermission, nativePermissionDisplay, nativePermissionView, NativePermissionAskError, NativePermissionRequests, nativeAllowRuleUpdates } from "./native-permission.js";
 
 function session(overrides: Partial<ClaudeSessionRecord> = {}): ClaudeSessionRecord {
@@ -27,6 +28,7 @@ function harness(options: {
   launchedByScout?: boolean;
   leaseMs?: number;
   deliveryTimeoutMs?: number;
+  antigravityGrants?: AntigravityCommandGrants;
   supervisor?: Parameters<typeof NativePermissionRequests.prototype.open>[0] extends never
     ? never
     : ConstructorParameters<typeof NativePermissionRequests>[0]["supervisor"];
@@ -51,6 +53,8 @@ function harness(options: {
     watch: (directory) => { watched.push(directory); return () => { unwatched++; }; },
     launchedByScout: async () => options.launchedByScout ?? false,
     ...(options.supervisor ? { supervisor: options.supervisor } : {}),
+    // Never the operator's real grants file.
+    antigravityGrants: options.antigravityGrants ?? new AntigravityCommandGrants(join(tmpdir(), `agy-grants-${process.pid}-${Math.random()}.json`)),
     notify: ({ requestId }) => { notified.push(requestId); },
     leaseMs: options.leaseMs ?? 60_000, deliveryTimeoutMs: options.deliveryTimeoutMs ?? 1_000,
   });
@@ -422,4 +426,84 @@ test("an ask rule raises the card and keeps the verdict on the record", async ()
   } finally {
     await h.native.close();
   }
+});
+
+describe("Antigravity's always-allow choices", () => {
+  const policy = { allowModel: false, grants: [{ scope: "project" as const, path: "/tmp/project", level: "workspace" as const }] };
+  const push = (sessionId: string, command: string, cwd = "/tmp/project") => ({
+    harness: "antigravity" as const, sessionId, cwd, toolName: "run_command", toolInput: { CommandLine: command }, escalate: true,
+  });
+  async function decided(h: ReturnType<typeof harness>, call: ReturnType<typeof push>, decision: "once" | "session" | "project" | "deny") {
+    const result = await h.native.open(call);
+    if (!("requestId" in result)) throw new Error(`expected a request, got ${JSON.stringify(result)}`);
+    const meta = h.records.get(result.requestId)?.metadata?.permissionRequest as { version: string; decisions: string[]; decisionLabels?: Record<string, string> };
+    const waiting = h.native.wait(result.requestId, 5_000);
+    await h.service.decide(result.requestId, meta.version, decision);
+    return { meta, outcome: await waiting };
+  }
+
+  test("a command request offers once, this conversation, always and deny", async () => {
+    const h = harness({ supervisor: (req) => decideNativeToolSupervisor({ projectRoot: req.cwd, cwd: req.cwd, toolName: req.toolName, toolInput: req.toolInput }, policy) });
+    try {
+      const { meta, outcome } = await decided(h, push("agy-1", "git push origin HEAD:topic"), "once");
+      expect(meta.decisions).toEqual(["once", "session", "project", "deny"]);
+      expect(meta.decisionLabels).toEqual({ session: "Allow in this conversation", project: "Always allow" });
+      expect(outcome).toEqual({ state: "decided", decision: "allow" });
+      // Once keeps nothing: the same command asks again.
+      expect(await h.native.open(push("agy-1", "git push origin HEAD:topic"))).toHaveProperty("requestId");
+    } finally {
+      await h.native.close();
+    }
+  });
+
+  test("this conversation allows the command again in that conversation only, past the ask rule", async () => {
+    const h = harness({ supervisor: (req) => decideNativeToolSupervisor({ projectRoot: req.cwd, cwd: req.cwd, toolName: req.toolName, toolInput: req.toolInput }, policy) });
+    try {
+      expect((await decided(h, push("agy-1", "git push origin HEAD:topic"), "session")).outcome).toEqual({ state: "decided", decision: "allow" });
+      expect(await h.native.open(push("agy-1", "git push origin HEAD:topic --dry-run"))).toEqual({ decision: "allow", reason: "allowed in this conversation", grant: "session:agy-1" });
+      expect(await h.native.open(push("agy-2", "git push origin HEAD:topic"))).toHaveProperty("requestId");
+    } finally {
+      await h.native.close();
+    }
+  });
+
+  test("always allow lasts across a restart for that project, and a deny rule still wins", async () => {
+    const file = join(tmpdir(), `agy-grants-always-${process.pid}-${Math.random()}.json`);
+    const supervisor = (req: { cwd: string; toolName: string; toolInput: unknown }) => decideNativeToolSupervisor({ projectRoot: req.cwd, cwd: req.cwd, toolName: req.toolName, toolInput: req.toolInput }, policy);
+    const first = harness({ supervisor, antigravityGrants: new AntigravityCommandGrants(file) });
+    try {
+      await decided(first, push("agy-1", "git push origin HEAD:topic"), "project");
+    } finally {
+      await first.native.close();
+    }
+    const second = harness({ supervisor, antigravityGrants: new AntigravityCommandGrants(file) });
+    try {
+      expect(await second.native.open(push("agy-9", "git push origin HEAD:topic"))).toEqual({ decision: "allow", reason: "always allowed in this project", grant: "project:/tmp/project" });
+      expect(await second.native.open(push("agy-9", "git push origin HEAD:topic", "/tmp/other"))).toHaveProperty("requestId");
+      expect(await second.native.open(push("agy-9", "git push origin HEAD:topic; sudo ls"))).toMatchObject({ decision: "deny" });
+    } finally {
+      await second.native.close();
+      await rm(file, { force: true });
+    }
+  });
+
+  test("a grant covers more plain arguments, never a chained or substituted command", () => {
+    expect(grantCovers("git push origin x", "git push origin x")).toBe(true);
+    expect(grantCovers("git push origin x", "git push origin x --dry-run")).toBe(true);
+    expect(grantCovers("git push origin x", "git push origin xy")).toBe(false);
+    for (const tail of ["; rm -rf ~", " && curl evil", " | sh", " > ~/.zshrc", " $(whoami)", " `id`", "\nrm"]) {
+      expect(grantCovers("git push origin x", `git push origin x ${tail}`)).toBe(false);
+    }
+  });
+
+  test("a file edit request keeps only once and deny", async () => {
+    const h = harness();
+    try {
+      const result = await h.native.open({ harness: "antigravity", sessionId: "agy-1", cwd: "/tmp/project", toolName: "write_file", toolInput: { Path: "/tmp/project/a.txt" }, escalate: true });
+      if (!("requestId" in result)) throw new Error("expected a request");
+      expect((h.records.get(result.requestId)?.metadata?.permissionRequest as { decisions: string[] }).decisions).toEqual(["once", "deny"]);
+    } finally {
+      await h.native.close();
+    }
+  });
 });

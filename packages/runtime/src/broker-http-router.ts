@@ -2,6 +2,7 @@ import { onLifecycle, lifecycleTail, lifecycleErrors } from "./lifecycle/index.j
 import { claudeAdapter } from "./lifecycle/adapters/claude.js";
 import { antigravityAdapter } from "./lifecycle/adapters/antigravity.js";
 import type { LifecyclePoint } from "./lifecycle/types.js";
+import type { PermissionDecision } from "./managed-permission.js";
 import { homedir } from "node:os";
 import { SkillLookupError } from "./skills.js";
 import { skillAsk, skillRunSchema, skillRunResult, targetSkills } from "./broker-skills.js";
@@ -890,11 +891,11 @@ export function createBrokerHttpRouter(
     try {
       const body = await readRequestBody<{ requestId?: unknown; version?: unknown; decision?: unknown; via?: unknown }>(request);
       if (typeof body.requestId !== "string" || typeof body.version !== "string"
-        || !["once", "project", "deny"].includes(String(body.decision))) throw new Error("requestId, version, and decision (once/project/deny) are required");
+        || !["once", "session", "project", "deny"].includes(String(body.decision))) throw new Error("requestId, version, and decision (once/session/project/deny) are required");
       if (!deps.permissionService) throw new Error("Permission decisions are unavailable");
       const attribution = brokerAttributionFor({ claimedActorId: "operator", context: request.transportContext,
         personActorIds: brokerPersonActorIds(currentAttributionSnapshot()), unverifiedPeer: url.pathname.startsWith("/v1/mesh/") });
-      await deps.permissionService.decide(body.requestId, body.version, body.decision as "once" | "project" | "deny", undefined, attribution,
+      await deps.permissionService.decide(body.requestId, body.version, body.decision as PermissionDecision, undefined, attribution,
         permissionAnswerVia(body.via));
       json(response, 200, { ok: true });
     } catch (error) {
