@@ -26,6 +26,7 @@ Usage:
 
 Adapters:
   scout-companion   Scout Browser Companion MV3 extension over the local bridge (default when connected)
+  scout-desktop     Browser tabs in Scout Desktop, over the app's local relay (the person sees and can take over)
   scout-native      Scout-owned non-headless Chrome over CDP (auto-launches; reads existing Action profiles too)
   scout-safari      Direct macOS Safari tab control and DOM inspection
   browser-use       External browser-use CLI behind Scout's lease and origin policy`;

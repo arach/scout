@@ -190,7 +190,8 @@ async function readDevToolsActivePort(profileDir: string): Promise<number | null
   }
 }
 
-const SNAPSHOT_SCRIPT = `(() => {
+/** Page script: the visible interactive elements and a text excerpt. Shared with scout-desktop. */
+export const SNAPSHOT_SCRIPT = `(() => {
   const visible = (el) => {
     const r = el.getBoundingClientRect();
     if (r.width <= 0 || r.height <= 0) return false;
@@ -253,7 +254,7 @@ const SNAPSHOT_SCRIPT = `(() => {
   };
 })()`;
 
-function buildClickScript(selector?: string, label?: string): string {
+export function buildClickScript(selector?: string, label?: string): string {
   return `(() => {
     const query = ${JSON.stringify({ selector: selector ?? null, label: label ?? null })};
     const visible = (el) => {
@@ -294,7 +295,7 @@ function buildClickScript(selector?: string, label?: string): string {
   })()`;
 }
 
-function buildFillScript(selector: string | undefined, label: string | undefined, text: string): string {
+export function buildFillScript(selector: string | undefined, label: string | undefined, text: string): string {
   return `(() => {
     const query = ${JSON.stringify({ selector: selector ?? null, label: label ?? null, text })};
     const visible = (el) => {
