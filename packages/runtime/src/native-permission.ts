@@ -171,7 +171,7 @@ export class NativePermissionRequests {
       const command = antigravityCommand(ask);
       const granted = command ? this.grants.covers({ sessionId: ask.sessionId, projectRoot: ask.cwd, command }) : null;
       if (granted) {
-        return { decision: "allow", reason: granted === "session" ? "allowed in this conversation" : "always allowed in this project",
+        return { decision: "allow", reason: granted === "session" ? "allowed in this session" : "always allowed in this project",
           grant: granted === "session" ? `session:${ask.sessionId}` : `project:${ask.cwd}` };
       }
       if (ask.escalate === false) {
@@ -200,9 +200,9 @@ export class NativePermissionRequests {
         cwd: ask.cwd,
         text: describeNativePermission(ask),
         version: createHash("sha256").update(JSON.stringify([ask.harness, ask.sessionId, ask.toolName, ask.toolInput ?? null, now])).digest("hex"),
-        // Antigravity's own menu: once, this conversation, always, or no.
+        // Antigravity's own menu: once, this session, always, or no.
         decisions: live.grant ? ["once", "session", "project", "deny"] : ["once", "deny"],
-        ...(live.grant ? { decisionLabels: { session: "Allow in this conversation", project: "Always allow" } } : {}),
+        ...(live.grant ? { decisionLabels: { session: "Allow in this session", project: "Always allow" } } : {}),
         isCurrent: async () => !live.ended.settled,
         answer: async (decision) => {
           if (live.ended.settled) throw new Error("The session no longer waits on this request.");

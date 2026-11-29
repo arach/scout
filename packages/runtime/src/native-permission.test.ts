@@ -442,12 +442,12 @@ describe("Antigravity's always-allow choices", () => {
     return { meta, outcome: await waiting };
   }
 
-  test("a command request offers once, this conversation, always and deny", async () => {
+  test("a command request offers once, this session, always and deny", async () => {
     const h = harness({ supervisor: (req) => decideNativeToolSupervisor({ projectRoot: req.cwd, cwd: req.cwd, toolName: req.toolName, toolInput: req.toolInput }, policy) });
     try {
       const { meta, outcome } = await decided(h, push("agy-1", "git push origin HEAD:topic"), "once");
       expect(meta.decisions).toEqual(["once", "session", "project", "deny"]);
-      expect(meta.decisionLabels).toEqual({ session: "Allow in this conversation", project: "Always allow" });
+      expect(meta.decisionLabels).toEqual({ session: "Allow in this session", project: "Always allow" });
       expect(outcome).toEqual({ state: "decided", decision: "allow" });
       // Once keeps nothing: the same command asks again.
       expect(await h.native.open(push("agy-1", "git push origin HEAD:topic"))).toHaveProperty("requestId");
@@ -456,11 +456,11 @@ describe("Antigravity's always-allow choices", () => {
     }
   });
 
-  test("this conversation allows the command again in that conversation only, past the ask rule", async () => {
+  test("this session allows the command again in that session only, past the ask rule", async () => {
     const h = harness({ supervisor: (req) => decideNativeToolSupervisor({ projectRoot: req.cwd, cwd: req.cwd, toolName: req.toolName, toolInput: req.toolInput }, policy) });
     try {
       expect((await decided(h, push("agy-1", "git push origin HEAD:topic"), "session")).outcome).toEqual({ state: "decided", decision: "allow" });
-      expect(await h.native.open(push("agy-1", "git push origin HEAD:topic --dry-run"))).toEqual({ decision: "allow", reason: "allowed in this conversation", grant: "session:agy-1" });
+      expect(await h.native.open(push("agy-1", "git push origin HEAD:topic --dry-run"))).toEqual({ decision: "allow", reason: "allowed in this session", grant: "session:agy-1" });
       expect(await h.native.open(push("agy-2", "git push origin HEAD:topic"))).toHaveProperty("requestId");
     } finally {
       await h.native.close();
