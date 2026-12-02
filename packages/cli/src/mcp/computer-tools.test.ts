@@ -359,4 +359,70 @@ describe("MCP scout_computer_* tools", () => {
       await Promise.all([client.close(), server.close()]);
     }
   });
+
+  test("attaches structured setupUrl and waitCommand on status and first-use permission refusals", async () => {
+    const server = new McpServer({ name: "test", version: "0.0.1" });
+    registerComputerTools(server, {
+      async status() {
+        return {
+          source: "scout-computer",
+          available: true,
+          agentConnected: true,
+          permissions: { accessibility: "granted", screenRecording: "denied" },
+        };
+      },
+      async driveStatus() { return { connected: true, state: "idle", leases: [] }; },
+      async driveBegin() { throw new Error("unused"); },
+      async driveRelease() { throw new Error("unused"); },
+      async driveNote() { throw new Error("unused"); },
+      async layerStatus() { return { active: false }; },
+      async layerOpen() { throw new Error("unused"); },
+      async layerShare() { throw new Error("unused"); },
+      async layerPlace() { throw new Error("unused"); },
+      async layerClose() { throw new Error("unused"); },
+      async layerSnapshot() { throw new Error("unused"); },
+      async layerPip() { throw new Error("unused"); },
+      async listWindows() { throw new Error("unused"); },
+      async screenshot() {
+        return {
+          source: "scout-computer",
+          ok: false,
+          action: "screenshot",
+          error: "Screen Recording permission is required to capture windows.",
+          at: 1,
+        };
+      },
+      async focus() { throw new Error("unused"); },
+      async inspect() { throw new Error("unused"); },
+      async act() { throw new Error("unused"); },
+    });
+    const client = new Client({ name: "test-client", version: "0.0.1" });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(b), client.connect(a)]);
+    try {
+      const statusRes = await client.callTool({ name: "scout_computer_status", arguments: {} });
+      const statusJson = JSON.parse((statusRes.content as Array<{ text: string }>)[0]!.text);
+      expect(statusJson.setup).toEqual({
+        ready: false,
+        missing: ["screen_recording"],
+        setupUrl: "scout-computer://setup?need=screen_recording",
+        waitCommand: "scout computer doctor --wait --need screen_recording --json",
+      });
+
+      const shotRes = await client.callTool({
+        name: "scout_computer_screenshot",
+        arguments: { leaseId: "lease-1", bundleId: "com.apple.Safari" },
+      });
+      expect(shotRes.isError).toBe(true);
+      const shotJson = JSON.parse((shotRes.content as Array<{ text: string }>)[0]!.text);
+      expect(shotJson.setup).toMatchObject({
+        ready: false,
+        missing: ["screen_recording"],
+        waitCommand: "scout computer doctor --wait --need screen_recording --json",
+      });
+      expect(shotJson.setup.setupUrl).toContain("scout-computer://setup?need=screen_recording");
+    } finally {
+      await Promise.all([client.close(), server.close()]);
+    }
+  });
 });

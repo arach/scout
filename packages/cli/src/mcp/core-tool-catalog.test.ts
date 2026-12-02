@@ -4,7 +4,7 @@ import { dirname, join, resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { SCOUT_MCP_CORE_TOOL_CATALOG, SCOUT_MCP_LOCAL_DEFAULT_TOOLS } from "@openscout/protocol";
+import { SCOUT_MCP_COMPUTER_TOOLS, SCOUT_MCP_CORE_TOOL_CATALOG, SCOUT_MCP_LOCAL_DEFAULT_TOOLS } from "@openscout/protocol";
 import { deriveOpenScoutInstanceLayout } from "@openscout/runtime/config";
 import { SCOUTBOT_ROLE_CONFIG, buildCodexEndpointSessionOptions } from "@openscout/runtime/harnesses";
 import { resolveScoutMcpCodexLaunch } from "../../../agent-sessions/src/codex-launch-config.ts";
@@ -77,6 +77,7 @@ function mentionedTools(text: string): string[] {
 test.each([
   ["hosted", hosted],
   ["local default", { env: {} }],
+  ["local computer", { env: { OPENSCOUT_MCP_PROFILE: "computer" } }],
   ...Object.keys(LOCAL_MCP_TOOL_GROUPS).map(group => [`local ${group}`, { env: { OPENSCOUT_MCP_PROFILE: group } }] as const),
 ] as const)(
   "%s descriptions never direct callers to an unavailable tool", (_, options) => withClient(options, async client => {
@@ -241,6 +242,8 @@ test("default, additive groups and full partition the actual local registrations
   for (const [group, tools] of Object.entries(LOCAL_MCP_TOOL_GROUPS)) {
     expect(await names({ OPENSCOUT_MCP_PROFILE: group })).toEqual([...defaults, ...tools].sort());
   }
+  // Standalone computer profile exposes only browser, scout_computer, and scout_wm tools.
+  expect(await names({ OPENSCOUT_MCP_PROFILE: "computer" })).toEqual([...SCOUT_MCP_COMPUTER_TOOLS].sort());
   // An unrestricted full registration catches unclassified tools and duplicate group entries.
   expect(await names({ OPENSCOUT_MCP_PROFILE: "full" })).toEqual([...defaults, ...Object.values(LOCAL_MCP_TOOL_GROUPS).flat()].sort());
   expect(await names({ ...legacyFlag, OPENSCOUT_MCP_PROFILE: "full" })).toEqual([...catalog].sort());
