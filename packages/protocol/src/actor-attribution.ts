@@ -148,7 +148,7 @@ function normalizeLookup(value: string | null | undefined): string | null {
 }
 
 function isGenericSessionDisplayName(name: string): boolean {
-  return /^(?:session[\s:-]+[0-9a-z]{6,}|flat-[a-z0-9-]+-[0-9a-f]{6,})$/i.test(name.trim());
+  return /^(?:session[\s:-]+[0-9a-z]{6,}(?:[\s:-]+[0-9a-z-]{4,})*|flat-[a-z0-9-]+-[0-9a-f]{6,}[0-9a-f-]*)$/i.test(name.trim());
 }
 
 /** Best human-readable label for a catalog agent entry. */
@@ -167,6 +167,8 @@ export function fallbackAgentLabel(rawId: string): string {
   const stripped = stripNodeSuffix(stripLeadingAt(rawId.trim()));
   const flat = stripped.match(FLAT_HARNESS_SESSION);
   if (flat) return `${flat[1]}:${flat[2]}`;
+  const sessionUuid = stripped.match(/^session:([0-9a-f]{8})-[0-9a-f-]{8,}$/i);
+  if (sessionUuid) return `session:${sessionUuid[1]}`;
   return stripped;
 }
 

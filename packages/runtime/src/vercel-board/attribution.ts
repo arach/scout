@@ -194,17 +194,24 @@ export function resolveVercelBoardActors(
     }
   };
 
+  const custodianProfile = context.custodianProfile ?? "scout";
+  const operatorId = context.operatorId ?? "operator";
   for (const message of input.messages ?? []) {
     const labelAgent = message.labels?.[VERCEL_BOARD_LABELS.agent]?.trim();
+    const hasDistinctLabelAgent = Boolean(labelAgent && labelAgent !== operatorId);
     const author = resolveAdapterActor(
       vercelBoardActorRefAdapter,
       { actor: message.by, labels: message.labels },
       context,
       catalog,
     );
-    if (message.by?.actor) record(message.by.actor, author);
-    if (labelAgent && labelAgent !== (context.operatorId ?? "operator")) record(labelAgent, author);
-    if (message.by?.scoutActorId) record(message.by.scoutActorId, author);
+    // Never let an agent-labeled message overwrite the shared custodian (`+scout`) actor key,
+    // otherwise every operator message written via `+scout` inherits that agent's identity.
+    if (message.by?.actor && !(message.by.profile === custodianProfile && hasDistinctLabelAgent)) {
+      record(message.by.actor, author);
+    }
+    if (hasDistinctLabelAgent) record(labelAgent, author);
+    if (message.by?.scoutActorId && message.by.scoutActorId !== operatorId) record(message.by.scoutActorId, author);
 
     if (message.task?.claim?.actor) {
       record(
