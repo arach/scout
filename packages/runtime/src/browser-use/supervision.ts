@@ -210,7 +210,7 @@ export function createComputerBrowserSupervision(
           task: note,
           agent: request.driverId,
           targets: ["agent-screen"],
-          tiers: ["read"],
+          tiers: ["read", "act"],
           screen: "agent",
           mode: "background",
         }).catch(() => null);

@@ -157,6 +157,11 @@ describe("Browser Use virtual agent space & supervision", () => {
     });
     expect(requests[0]?.windowBounds).toEqual({ x: 2560, y: 0, width: 1440, height: 900 });
     expect(calls.map((c) => c.method)).toEqual(["driveBegin", "layerOpen", "driveNote"]);
+    expect(calls[0]?.args).toMatchObject({
+      targets: ["agent-screen"],
+      tiers: ["read", "act"],
+      screen: "agent",
+    });
 
     await router.execute({ action: "click", driverId: "agent-1", label: "Get started" });
     expect(calls.filter((c) => c.method === "driveBegin")).toHaveLength(1);
