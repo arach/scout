@@ -13,11 +13,13 @@ import {
   ALL_COMPUTER_PERMISSION_NEEDS,
   buildComputerSetupUrl,
   buildComputerWaitCommand,
+  callComputerAgent,
   createDefaultBrowserRouter,
   detectMissingComputerPermissions,
   normalizeComputerGrantState,
   normalizeComputerPermissionNeeds,
   type BrowserRouter,
+  type ComputerAgentCall,
   type ScoutComputerClient,
 } from "@openscout/runtime";
 
@@ -75,6 +77,7 @@ export function parseComputerDoctorNeeds(raw: string | undefined): ComputerPermi
 
 export type ComputerDoctorDeps = {
   client: ScoutComputerClient;
+  agentCall?: ComputerAgentCall;
   browserRouter?: Pick<BrowserRouter, "health">;
   exists?: (path: string) => boolean;
   explicitAppPath?: string;
@@ -121,7 +124,7 @@ export async function inspectComputerDoctor(
   });
 
   const browserRouter = deps.browserRouter ?? createDefaultBrowserRouter();
-  const [status, browserHealth]: [ComputerStatus, BrowserAdapterHealth[]] = await Promise.all([
+  const [runtimeStatus, browserHealth]: [ComputerStatus, BrowserAdapterHealth[]] = await Promise.all([
     deps.client.status().catch((): ComputerStatus => ({
       source: "scout-computer",
       available: false,
@@ -132,6 +135,25 @@ export async function inspectComputerDoctor(
     })),
     browserRouter.health().catch(() => [] as BrowserAdapterHealth[]),
   ]);
+
+  // If the local Scout runtime is stopped or predates leased computer-use routes,
+  // still probe ScoutComputerAgent directly so doctor reports real agent & TCC state.
+  let status = runtimeStatus;
+  if (!status.agentConnected) {
+    const directCall = deps.agentCall ?? callComputerAgent;
+    const direct = await directCall("permissions.snapshot", {}, { timeoutMs: 2_000 }).catch(() => ({ ok: false as const, result: undefined }));
+    if (direct.ok && direct.result) {
+      status = {
+        ...status,
+        agentConnected: true,
+        permissions: {
+          ...(typeof direct.result.accessibility === "string" ? { accessibility: direct.result.accessibility } : {}),
+          ...(typeof direct.result.screenRecording === "string" ? { screenRecording: direct.result.screenRecording } : {}),
+          notes: ["source=agent-direct"],
+        },
+      };
+    }
+  }
 
   const accessibility = normalizeComputerGrantState(status.permissions?.accessibility);
   const screenRecording = normalizeComputerGrantState(status.permissions?.screenRecording);
@@ -149,10 +171,12 @@ export async function inspectComputerDoctor(
       reason = "No real browser adapter is available (install Chrome or enable Scout Browser Companion).";
     } else if (!location.appInstalled) {
       reason = "Scout Desktop is not installed. Run `scout install computer` first.";
-    } else if (!status.agentConnected || !status.available) {
+    } else if (!status.agentConnected) {
       reason = status.reason ?? "Scout Computer agent is not connected yet.";
     } else if (missing.length > 0) {
       reason = `Missing macOS permissions: ${missing.join(", ")}.`;
+    } else if (!status.available) {
+      reason = "Scout Computer agent and permissions are granted, but the local Scout runtime is not serving leased computer-use routes yet (start or update the Scout runtime).";
     }
   }
 

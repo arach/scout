@@ -296,6 +296,7 @@ export const INSTALL_HELP = [
   "",
   "Usage:",
   "  scout install                 # install or update to the latest signed release",
+  "  scout install computer        # install and set up only Scout Computer (browser + desktop)",
   "  scout install --check         # report installed vs latest, install nothing",
   "  scout install --version <tag> # install a specific release (e.g. v0.2.70)",
   "  scout install --force         # reinstall even if already up to date",
@@ -348,7 +349,7 @@ export function preflightLifecycle(argv, currentDirectory = process.cwd(), { run
   if (input.outputMode === "json" && input.helpRequested) return null;
   // Installation help is also available before Bun or a runtime bundle exists.
   // Actual install parsing and execution stay with the install command handler.
-  if (command === "install" && (input.helpRequested || args.some(arg => ["help", "--help", "-h"].includes(arg)))) return INSTALL_HELP;
+  if (command === "install" && args[0] !== "computer" && (input.helpRequested || args.some(arg => ["help", "--help", "-h"].includes(arg)))) return INSTALL_HELP;
   if (!["setup", "up", "app"].includes(command)) return null;
   if (input.helpRequested || args.includes("--help") || args.includes("-h") || (command === "app" && args.includes("help"))) {
     return command === "app" ? renderAppCommandHelp() : command === "up" ? UP_HELP : SETUP_HELP;
