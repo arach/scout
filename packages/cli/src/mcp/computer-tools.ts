@@ -1,7 +1,13 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import * as z from "zod/v4";
 import type { ComputerReceipt } from "@openscout/protocol";
-import { createScoutComputerClient, type ScoutComputerClient } from "@openscout/runtime";
+import {
+  attachComputerSetupGuidance,
+  buildComputerSetupGuidance,
+  createScoutComputerClient,
+  detectMissingComputerPermissions,
+  type ScoutComputerClient,
+} from "@openscout/runtime";
 
 const LEASED = " Needs a scoped lease: pass its leaseId, or leave it out to use the last one this session began. Without a lease the call is refused (scoped_lease_required).";
 
@@ -22,9 +28,10 @@ const REMOVED_APP_NAME = "app is not taken: an app is named by its bundle id, no
 const REMOVED_LAYER_TARGET = "is not taken: name apps by bundle id with apps (or bundleId), and all their open windows move.";
 
 function formatReceipt(receipt: ComputerReceipt) {
+  const enriched = attachComputerSetupGuidance(receipt);
   return {
-    content: [{ type: "text" as const, text: JSON.stringify(receipt, null, 2) }],
-    isError: !receipt.ok,
+    content: [{ type: "text" as const, text: JSON.stringify(enriched, null, 2) }],
+    isError: !enriched.ok,
   };
 }
 
@@ -47,8 +54,11 @@ export function registerComputerTools(
     },
     async () => {
       const status = await client.status();
+      const missing = detectMissingComputerPermissions(status);
+      const setup = buildComputerSetupGuidance(missing, status.reason);
+      const payload = setup ? { ...status, setup } : status;
       return {
-        content: [{ type: "text" as const, text: JSON.stringify(status, null, 2) }],
+        content: [{ type: "text" as const, text: JSON.stringify(payload, null, 2) }],
         isError: !status.available,
       };
     },

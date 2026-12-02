@@ -1,5 +1,10 @@
-import { SCOUT_MCP_LOCAL_DEFAULT_TOOLS } from "@openscout/protocol";
+import { SCOUT_MCP_COMPUTER_TOOLS, SCOUT_MCP_LOCAL_DEFAULT_TOOLS } from "@openscout/protocol";
 import { ScoutCliError } from "../cli/errors.ts";
+
+/** Standalone capability profiles that expose only that capability's tools (without the coordination default). */
+export const STANDALONE_LOCAL_MCP_PROFILES = {
+  computer: SCOUT_MCP_COMPUTER_TOOLS,
+} as const;
 
 // Every generally available non-default tool belongs to exactly one group.
 // invocations_ask is a deprecated compatibility exception, not a domain tool.
@@ -24,14 +29,24 @@ export const LOCAL_MCP_TOOL_GROUPS = {
 export type LocalMcpProfile = { name: string; includes: (tool: string) => boolean };
 
 export function resolveLocalMcpProfile(value = "default"): LocalMcpProfile {
-  const groups = new Set(value.split(",").map(part => part.trim()));
+  const groups = new Set(value.split(",").map(part => part.trim()).filter(Boolean));
   if (groups.size === 1 && groups.has("full")) return { name: "full", includes: () => true };
+  if (groups.size === 1) {
+    const [only] = groups;
+    if (only && Object.hasOwn(STANDALONE_LOCAL_MCP_PROFILES, only)) {
+      const tools = new Set<string>(STANDALONE_LOCAL_MCP_PROFILES[only as keyof typeof STANDALONE_LOCAL_MCP_PROFILES]);
+      return { name: only, includes: tool => tools.has(tool) };
+    }
+  }
   groups.delete("default");
   const names = [...groups].sort();
   const tools = new Set<string>(SCOUT_MCP_LOCAL_DEFAULT_TOOLS);
   for (const name of names) {
     if (!Object.hasOwn(LOCAL_MCP_TOOL_GROUPS, name)) {
-      throw new ScoutCliError(`Invalid MCP profile "${value}". Use default, full on its own, or comma-separated groups: ${Object.keys(LOCAL_MCP_TOOL_GROUPS).join(", ")}.`);
+      const standalone = Object.keys(STANDALONE_LOCAL_MCP_PROFILES).join(", ");
+      throw new ScoutCliError(
+        `Invalid MCP profile "${value}". Use default, full, ${standalone} on their own, or comma-separated groups: ${Object.keys(LOCAL_MCP_TOOL_GROUPS).join(", ")}.`,
+      );
     }
     for (const tool of LOCAL_MCP_TOOL_GROUPS[name as keyof typeof LOCAL_MCP_TOOL_GROUPS]) tools.add(tool);
   }

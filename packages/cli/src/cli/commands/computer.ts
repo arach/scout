@@ -2,11 +2,18 @@ import type { ComputerActKind } from "@openscout/protocol";
 import { createScoutComputerClient, type ScoutComputerClient } from "@openscout/runtime";
 import type { ScoutCommandContext } from "../context.ts";
 import { ScoutCliError } from "../errors.ts";
+import {
+  parseComputerDoctorNeeds,
+  renderComputerDoctorReport,
+  runComputerDoctor,
+  type ComputerDoctorDeps,
+} from "./computer-doctor.ts";
 
 const COMPUTER_HELP = `scout computer — Scout Computer: computer use on this host, under a lease
 
 Usage:
   scout computer status [--json]
+  scout computer doctor [--need accessibility,screen_recording|none] [--wait] [--timeout <seconds>] [--open] [--json]
   scout computer drive status [--json]
   scout computer drive begin --task <text> --targets <id,id,...> [--tiers read|act|read,act] [--screen agent|live]
                              [--agent <name>] [--mode background|attention]
@@ -91,7 +98,7 @@ const REMOVED_FLAGS: Readonly<Record<string, string>> = {
   input: "--input is not taken: ocr reads an app's window. Name the app with --bundle-id or --pid.",
 };
 
-const BOOLEAN_FLAGS = new Set(["launch", "full", "no-pip", "pip"]);
+const BOOLEAN_FLAGS = new Set(["launch", "full", "no-pip", "pip", "wait", "open"]);
 
 function parseArgs(args: string[]) {
   const positional: string[] = [];
@@ -145,11 +152,12 @@ export async function runComputerCommand(
   args: string[],
   client?: ScoutComputerClient,
   createClient: () => ScoutComputerClient = createScoutComputerClient,
+  doctorDeps?: Partial<Omit<ComputerDoctorDeps, "client">>,
 ): Promise<void> {
-  if (client) return runComputerCommandWith(context, args, client);
+  if (client) return runComputerCommandWith(context, args, client, doctorDeps);
   const owned = createClient();
   try {
-    await runComputerCommandWith(context, args, owned);
+    await runComputerCommandWith(context, args, owned, doctorDeps);
   } finally {
     owned.close?.();
   }
@@ -159,6 +167,7 @@ async function runComputerCommandWith(
   context: ScoutCommandContext,
   args: string[],
   client: ScoutComputerClient,
+  doctorDeps?: Partial<Omit<ComputerDoctorDeps, "client">>,
 ): Promise<void> {
   /** --drive-token, else SCOUT_DRIVE_TOKEN. Used only together with --lease-id. */
   const driveToken = (flags: Record<string, string | boolean>): string | undefined =>
@@ -339,6 +348,39 @@ async function runComputerCommandWith(
     return;
   }
 
+  if (subcommand === "doctor") {
+    let needed;
+    try {
+      needed = parseComputerDoctorNeeds(strFlag(flags, "need"));
+    } catch (error) {
+      throw new ScoutCliError(error instanceof Error ? error.message : String(error));
+    }
+    const timeoutSeconds = numFlag(flags, "timeout");
+    if (timeoutSeconds !== undefined && timeoutSeconds < 0) {
+      throw new ScoutCliError("--timeout must be a non-negative number of seconds");
+    }
+    const report = await runComputerDoctor(
+      {
+        client,
+        explicitAppPath: context.env.SCOUT_APP_PATH?.trim() || undefined,
+        ...doctorDeps,
+      },
+      {
+        needed,
+        wait: Boolean(flags.wait),
+        openSetup: Boolean(flags.open),
+        ...(timeoutSeconds !== undefined ? { timeoutMs: timeoutSeconds * 1_000 } : {}),
+      },
+    );
+    context.output.writeValue(report, () => renderComputerDoctorReport(report));
+    if (flags.wait && !report.ready) {
+      throw new ScoutCliError(
+        report.reason ?? `Timed out waiting for Scout Computer permissions (${report.missing.join(", ")}).`,
+      );
+    }
+    return;
+  }
+
   const flaggedLeaseId = strFlag(flags, "lease-id");
   const leased = flaggedLeaseId ? { leaseId: flaggedLeaseId, ...(driveToken(flags) ? { driveToken: driveToken(flags) } : {}) } : {};
   let receipt;
@@ -392,7 +434,7 @@ async function runComputerCommandWith(
     }
     receipt = await client.act(payload);
   } else {
-    throw new ScoutCliError(`unknown computer subcommand: ${subcommand} (try: scout computer status|drive|layer|windows|screenshot|focus|inspect|click|type|key|scroll|drag|ocr)`);
+    throw new ScoutCliError(`unknown computer subcommand: ${subcommand} (try: scout computer status|doctor|drive|layer|windows|screenshot|focus|inspect|click|type|key|scroll|drag|ocr)`);
   }
 
   if (context.output.mode === "json") {

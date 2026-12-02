@@ -74,7 +74,9 @@ export * from "./repo-watch/index.js";
 export * from "./workspace-suggestions/index.js";
 export * from "./repo-diff/index.js";
 export * from "./browser-use/index.js";
+export * from "./capabilities.js";
 export * from "./computer-use/index.js";
+export * from "./computer-use/setup-guidance.js";
 export * from "./computer-use/window-manager.js";
 export * from "./computer-use/window-layout.js";
 

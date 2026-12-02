@@ -16,6 +16,7 @@ import { dirname, join } from "node:path";
 import type { ScoutCommandContext } from "../context.ts";
 import { ScoutCliError } from "../errors.ts";
 import { runInstallAll, type InstallAllDependencies } from "./install-all.ts";
+import { runInstallComputerCommand } from "./install-capability.ts";
 
 export const OPENSCOUT_RELEASE_OWNER = "openscout-app";
 export const OPENSCOUT_RELEASE_REPOSITORY = "scout";
@@ -995,6 +996,10 @@ export async function runInstallCommand(
   args: string[],
   dependencies: ScoutInstallDependencies = {},
 ): Promise<void> {
+  if (args[0] === "computer") {
+    await runInstallComputerCommand(context, args.slice(1));
+    return;
+  }
   if (HELP_FLAGS.has(args[0] ?? "")) {
     context.output.writeText(renderInstallCommandHelp());
     return;

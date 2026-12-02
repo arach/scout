@@ -35,6 +35,44 @@ export type ComputerStatus = {
   reason?: string;
 };
 
+export type ComputerPermissionNeed = "accessibility" | "screen_recording";
+
+export type ComputerGrantState = "granted" | "denied" | "unknown";
+
+export type ComputerSetupGuidance = {
+  ready: false;
+  missing: ComputerPermissionNeed[];
+  setupUrl: string;
+  waitCommand: string;
+  reason?: string;
+};
+
+export type ComputerDoctorReport = {
+  ready: boolean;
+  appInstalled: boolean;
+  appPath: string | null;
+  helperPath: string | null;
+  agentConnected: boolean;
+  leasedHost: boolean;
+  permissions: {
+    accessibility: ComputerGrantState;
+    screenRecording: ComputerGrantState;
+  };
+  browser: {
+    ready: boolean;
+    native: boolean;
+    companion: boolean;
+    safari: boolean;
+  };
+  needed: ComputerPermissionNeed[];
+  missing: ComputerPermissionNeed[];
+  setupUrl: string | null;
+  waitCommand: string | null;
+  reason?: string;
+};
+
+export type ScoutCapabilityId = "computer" | "desk" | "full";
+
 export type ComputerReceipt = {
   source?: "scout-computer";
   ok: boolean;
@@ -43,5 +81,6 @@ export type ComputerReceipt = {
   outputPath?: string;
   data?: unknown;
   error?: string;
+  setup?: ComputerSetupGuidance;
   at: number;
 };
