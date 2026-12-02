@@ -135,14 +135,31 @@ type HeldBrowserSupervision = {
   windowBounds?: BrowserWindowBounds;
 };
 
+export function targetBundleIdForBrowser(adapterId: BrowserAdapterId): string | undefined {
+  switch (adapterId) {
+    case "scout-native":
+      return "com.google.Chrome";
+    case "scout-safari":
+      return "com.apple.Safari";
+    default:
+      return undefined;
+  }
+}
+
 export function createComputerBrowserSupervision(
   options: {
     client?: ScoutComputerClient;
     createClient?: () => ScoutComputerClient;
+    /** How long to wait for operator consent on first run before falling back. */
+    consentWaitMs?: number;
+    /** Poll interval while waiting for operator consent. */
+    consentPollMs?: number;
   } = {},
 ): BrowserSupervisionController {
   let sharedClient: ScoutComputerClient | null = options.client ?? null;
   const heldByDriver = new Map<string, HeldBrowserSupervision>();
+  const consentWaitMs = options.consentWaitMs ?? 30_000;
+  const consentPollMs = options.consentPollMs ?? 500;
 
   const getClient = (): ScoutComputerClient => {
     if (!sharedClient) {
@@ -206,10 +223,12 @@ export function createComputerBrowserSupervision(
       let held = heldByDriver.get(request.driverId);
 
       if (!held) {
+        const browserBundleId = targetBundleIdForBrowser(adapterId);
+        const targets = browserBundleId ? [browserBundleId, "agent-screen"] : ["agent-screen"];
         const begin = await client.driveBegin({
           task: note,
           agent: request.driverId,
-          targets: ["agent-screen"],
+          targets,
           tiers: ["read", "act"],
           screen: "agent",
           mode: "background",
@@ -228,9 +247,29 @@ export function createComputerBrowserSupervision(
           };
         }
 
-        const consent = typeof (begin.data as { consent?: unknown } | undefined)?.consent === "string"
+        let consent = typeof (begin.data as { consent?: unknown } | undefined)?.consent === "string"
           ? (begin.data as { consent: string }).consent
           : "active";
+        if (consent === "pending" && consentWaitMs > 0) {
+          const deadline = Date.now() + consentWaitMs;
+          while (Date.now() < deadline) {
+            await new Promise((resolve) => setTimeout(resolve, consentPollMs));
+            const status = await client.driveStatus().catch(() => null);
+            const match = status?.leases?.find((entry) => entry.leaseId === begin.leaseId);
+            if (!match) {
+              consent = "denied";
+              break;
+            }
+            if (match.status === "driving") {
+              consent = "active";
+              break;
+            }
+            if (match.status !== "pending") {
+              consent = match.status ?? "ended";
+              break;
+            }
+          }
+        }
         if (consent !== "active") {
           return {
             screen,
@@ -241,7 +280,9 @@ export function createComputerBrowserSupervision(
               pip,
               consent,
               note,
-              reason: "Waiting for operator approval to open the virtual agent screen.",
+              reason: consent === "denied"
+                ? "Operator declined the virtual agent screen request."
+                : "Waiting for operator approval to open the virtual agent screen.",
             },
           };
         }
