@@ -15,6 +15,7 @@ import { registerIntegrationTools } from "./integrations.ts";
 import { registerDiffTools } from "./diff-tools.ts";
 import { registerBrowserTools } from "./browser-tools.ts";
 import { registerComputerTools } from "./computer-tools.ts";
+import { registerMemoryTools } from "./memory-tools.ts";
 import { registerWindowTools } from "./window-tools.ts";
 import {
   readSafeArtifactPreview,
@@ -83,7 +84,7 @@ import {
   type DiagnosticOptions,
   type DiagnosticReceipt,
 } from "@openscout/runtime/setup";
-import { detectCodingAgentHost } from "@openscout/runtime";
+import { detectCodingAgentHost, ScopedMemoryStore } from "@openscout/runtime";
 import { resolveHost, resolveOperatorName, resolveWebPort } from "@openscout/runtime/config";
 import { hostname } from "node:os";
 import * as z from "zod/v4";
@@ -3564,6 +3565,7 @@ export function createScoutMcpServer(options: {
   registerBrowserTools(server);
   registerComputerTools(server);
   registerWindowTools(server);
+  registerMemoryTools(server, { openStore: () => new ScopedMemoryStore({ env }) });
   registerScoutMcpApps(server, {
     getFlight: async (flightId) => {
       const brokerUrl = deps.resolveBrokerUrl();

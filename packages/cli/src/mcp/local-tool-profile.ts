@@ -17,6 +17,7 @@ export const LOCAL_MCP_TOOL_GROUPS = {
   integrations: ["integrations_setup", "integrations_get", "integrations_verify", "integrations_manifest",
     "integrations_start", "integrations_pause", "integrations_disconnect", "integrations_resume",
     "vercel_board_plan", "vercel_board_dispatcher"],
+  memory: ["memory_search", "memory_get", "memory_put", "memory_supersede", "memory_forget"],
   operator: ["decision_read", "feedback_send", "post"],
   apps: ["scout_artifacts", "scout_flight_tail", "scout_artifact_preview", "scout_flight_cancel"],
 } as const;

@@ -60,6 +60,7 @@ export type ScoutCommandName =
   | "hosts"
   | "machines"
   | "match"
+  | "memory"
   | "mcp"
   | "menu"
   | "extensions"
@@ -190,6 +191,8 @@ export async function loadScoutCommandHandler(name: ScoutCommandName): Promise<S
       return (await import("./inbox.ts")).runInboxCommand;
     case "install":
       return (await import("./install.ts")).runInstallCommand;
+    case "memory":
+      return (await import("./memory.ts")).runMemoryCommand;
     case "label":
       return (await import("./label.ts")).runLabelCommand;
     case "latest":
