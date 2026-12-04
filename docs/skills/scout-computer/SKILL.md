@@ -120,8 +120,8 @@ the user watches through a small PiP. The lease must name `agent-screen`.
 | wants to watch it happen, or asks for a staged take | On their screen, with `scout_computer_stage_set` and `scout_computer_record_start` |
 
 ```text
-scout_computer_layer_open      { leaseId, apps? | bundleId?, width?, height?, pip?, sharing? }
-scout_computer_layer_place     { leaseId, apps }
+scout_computer_layer_open      { leaseId, apps? | bundleId?, profile?, width?, height?, pip?, sharing? }
+scout_computer_layer_place     { leaseId, apps? , profile? }
 scout_computer_layer_snapshot  look first (milliseconds from the running feed)
 scout_computer_act             acts on an app that is on the screen
 scout_computer_layer_close     the moved windows go back and the virtual display is removed
@@ -131,6 +131,13 @@ Name apps by bundle id with `apps` on `scout_computer_layer_open`, or later
 with `scout_computer_layer_place`: all the open windows of those apps move to
 the agent's own screen, and they go back when the run ends. The lease must name
 each app. An app moves whole: one window cannot be moved by id or by title.
+
+To work in Scout's own browser on the agent screen, name its profile instead:
+open a page with `browser_open { mode: "managed", profile: "agent-browser" }`,
+then pass `profile: "agent-browser"` to `scout_computer_layer_open` or
+`scout_computer_layer_place`. Only that browser process moves. The operator's
+own Chrome stays on their screen, even though it is the same app. The lease
+still names the app by bundle id (`com.google.Chrome` for Google Chrome).
 
 Use `scout_computer_layer_snapshot` to inspect what is on the screen. If the
 user hid the viewer, `scout_computer_layer_pip` brings it back. The operator
